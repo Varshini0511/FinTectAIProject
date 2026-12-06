@@ -13,3 +13,8 @@ dependencies = []
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+# Make the top-level `evals` package importable when running plain `pytest` (as CI does).
+pythonpath = ["."]
+testpaths = ["tests"]
