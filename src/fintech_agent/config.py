@@ -55,6 +55,12 @@ class Settings:
         default_factory=lambda: os.getenv("FINTECH_JUDGE_MODEL")
         or os.getenv("FINTECH_AGENT_MODEL", "llama-3.3-70b-versatile")
     )
+    # Used when the primary model is rate-limited (429), overloaded (5xx) or
+    # unreachable. A different model has its own rate-limit bucket on Groq.
+    # Set FINTECH_FALLBACK_MODEL="" to disable.
+    fallback_model: str = field(
+        default_factory=lambda: os.getenv("FINTECH_FALLBACK_MODEL", "openai/gpt-oss-20b")
+    )
     max_tokens: int = 4096
     max_tool_iterations: int = 6
 

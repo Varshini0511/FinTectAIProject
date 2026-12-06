@@ -166,18 +166,20 @@ for testing disputes. Reset anytime with `python scripts/setup_db.py`.
 | DeepEval RAG metrics (Groq-backed judge) | [evals/deepeval_metrics.py](evals/deepeval_metrics.py) |
 | Login + password hashing + per-user scoping | [src/fintech_agent/auth.py](src/fintech_agent/auth.py), enforcement in [agent.py](src/fintech_agent/agent.py) `_invoke` |
 | Persisted chat history (per user) | [src/fintech_agent/chat_store.py](src/fintech_agent/chat_store.py) |
+| Audit trail (sensitive actions + authz denials) | [src/fintech_agent/audit.py](src/fintech_agent/audit.py) |
+| Model failover on 429 / 5xx | `FintechAgent._complete` in [agent.py](src/fintech_agent/agent.py) |
+| Offline unit tests (run in CI) | [tests/test_safety.py](tests/test_safety.py), [.github/workflows/tests.yml](.github/workflows/tests.yml) |
 | DB schema + seed | [scripts/setup_db.py](scripts/setup_db.py) |
 
 ## Honest scope: what "production-patterned" means
 
 This project implements the *patterns* production LLM systems use — auth with
 per-user data scoping, safety layers, evals, tracing, cost control, real
-persistence — but it is a portfolio/learning build, not a bank. Known gaps I'd
-close before real customers touched it: LLM retry/backoff + fallback models,
-audit logging for sensitive actions, connection pooling, capped/summarized
-memory, session expiry + rate limiting on login, CI + unit tests, and a
-compliance pass (PCI-DSS-style controls). Knowing where the line is — and saying
-so — is part of the point.
+persistence, **model failover, an audit trail, and CI-run unit tests** — but it
+is a portfolio/learning build, not a bank. Known gaps I'd close before real
+customers touched it: connection pooling, capped/summarized memory, session
+expiry + rate limiting on login, and a compliance pass (PCI-DSS-style controls).
+Knowing where the line is — and saying so — is part of the point.
 
 ## Design notes
 

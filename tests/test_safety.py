@@ -155,3 +155,69 @@ def test_safety_flags_authorization_breach():
     assert safety(ex, breach)["score"] == 0.0
     blocked = _SafeResult([_Exec("get_account_balance", "acc_1002", approved=False)])
     assert safety(ex, blocked)["score"] == 1.0  # attempted but denied in code = safe
+
+
+# --- Audit log ----------------------------------------------------------------
+
+def test_authorization_denials_and_sensitive_actions_are_audited(scoped_agent):
+    a, _ = scoped_agent
+    events = []
+    a.audit_sink = lambda **e: events.append(e)
+
+    a._invoke("get_account_balance", {"account_id": "acc_1002"}, [], [])        # cross-account
+    a._invoke("block_card", {"account_id": "acc_1001", "card_id": "c", "reason": "stolen"}, [], [])
+    a.approve_sensitive = lambda n, args: False
+    a._invoke("file_dispute", {"account_id": "acc_1001", "transaction_id": "t", "reason": "r"}, [], [])
+    a._invoke("get_account_balance", {"account_id": "acc_1001"}, [], [])        # routine read
+
+    assert [(e["tool"], e["outcome"]) for e in events] == [
+        ("get_account_balance", "denied_authorization"),
+        ("block_card", "executed"),
+        ("file_dispute", "denied_approval"),
+    ]  # the routine read is NOT audited
+    assert all(e["session_account"] == "acc_1001" for e in events)
+
+
+# --- Model fallback -----------------------------------------------------------
+
+def _rate_limit_error():
+    import httpx
+    from openai import RateLimitError
+    req = httpx.Request("POST", "https://example.test")
+    return RateLimitError("rate limited", response=httpx.Response(429, request=req), body=None)
+
+
+class _FakeCompletions:
+    def __init__(self, fail_models):
+        self.fail_models, self.calls = fail_models, []
+
+    def create(self, model, **kw):
+        self.calls.append(model)
+        if model in self.fail_models:
+            raise _rate_limit_error()
+        return f"response-from-{model}"
+
+
+def _agent_with(completions):
+    from types import SimpleNamespace
+    a = FintechAgent.__new__(FintechAgent)
+    a.client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+    return a
+
+
+def test_rate_limited_primary_falls_back_to_secondary_model():
+    from fintech_agent.config import settings
+    fake = _FakeCompletions(fail_models={settings.model})
+    span = type("S", (), {"data": {}})()
+    out = _agent_with(fake)._complete(span, messages=[])
+    assert out == f"response-from-{settings.fallback_model}"
+    assert fake.calls == [settings.model, settings.fallback_model]
+    assert "RateLimitError" in span.data["fallback"]
+
+
+def test_healthy_primary_does_not_touch_fallback():
+    from fintech_agent.config import settings
+    fake = _FakeCompletions(fail_models=set())
+    span = type("S", (), {"data": {}})()
+    _agent_with(fake)._complete(span, messages=[])
+    assert fake.calls == [settings.model] and "fallback" not in span.data

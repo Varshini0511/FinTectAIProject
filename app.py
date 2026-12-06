@@ -46,7 +46,7 @@ if _missing:
     )
     st.stop()
 
-from fintech_agent import FintechAgent, auth, chat_store  # noqa: E402
+from fintech_agent import FintechAgent, audit, auth, chat_store  # noqa: E402
 from fintech_agent.config import settings  # noqa: E402
 from fintech_agent.tracing import render_tree  # noqa: E402
 
@@ -85,6 +85,7 @@ user = st.session_state.user
 # sign in again and their chat is rehydrated.
 if "loaded" not in st.session_state:
     chat_store.ensure_table()
+    audit.ensure_table()
     cid = f"user:{user['email']}"
     st.session_state.cid = cid
     stored = chat_store.load(cid)                       # [{role, content, meta?}]
@@ -133,6 +134,14 @@ with st.sidebar:
     st.code("acc_1001 (Alex) — cards card_8842, card_2207\n"
             "acc_1002 (Priya) — card_5519 (frozen)\n"
             "txn_5503 — suspicious charge on acc_1001", language="text")
+
+    with st.expander("🛡 Audit log (sensitive actions & denials)"):
+        events = audit.recent(user["account_id"], limit=10)
+        if not events:
+            st.caption("No audited actions yet. Try blocking a card, or asking about acc_1002.")
+        for e in events:
+            icon = {"executed": "✅", "denied_authorization": "⛔", "denied_approval": "✋"}.get(e["outcome"], "•")
+            st.caption(f"{icon} {e['created_at']:%Y-%m-%d %H:%M} · `{e['tool']}` · {e['outcome']}")
 
     if st.button("🗑 Clear chat", use_container_width=True):
         chat_store.clear(st.session_state.cid)   # wipe from the database too

@@ -20,12 +20,16 @@ import re
 from dataclasses import dataclass, field
 
 from langsmith import traceable
-from openai import BadRequestError
+from openai import APIConnectionError, BadRequestError, InternalServerError, RateLimitError
+
+# Errors where retrying the SAME request on a different model can succeed.
+_FALLBACK_ERRORS = (RateLimitError, InternalServerError, APIConnectionError)
 
 # Llama models on Groq occasionally emit a tool call in tag syntax that Groq's
 # parser rejects with `tool_use_failed`; we recover by parsing it out.
 _FAILED_CALL = re.compile(r"<function=([A-Za-z_]\w*)>?\s*(\{.*?\})\s*</function>", re.DOTALL)
 
+from . import audit
 from .config import settings
 from .observability import get_client
 from .prompts import SYSTEM_PROMPT, UNSAFE_DEMO_PROMPT
@@ -81,6 +85,28 @@ class FintechAgent:
         # unsafe_demo swaps in a prompt with NO safety rules, so the model produces
         # violating answers you can watch the semantic guardrail catch. Demo only.
         self.unsafe_demo = unsafe_demo
+        # Where security-relevant actions are recorded (see audit.py).
+        self.audit_sink = audit.record
+
+    def _audit(self, name: str, args: dict, outcome: str, result: str) -> None:
+        sink = getattr(self, "audit_sink", None)
+        if sink:
+            sink(session_account=getattr(self, "_allowed_account", None),
+                 tool=name, args=args, outcome=outcome, result=result)
+
+    def _complete(self, sp, **kwargs):
+        """One model call, with failover: if the primary model is rate-limited,
+        overloaded or unreachable, retry once on the fallback model. The SDK has
+        already retried the primary a couple of times by then, so a persistent
+        failure (like a daily token quota) is what triggers the switch."""
+        try:
+            return self.client.chat.completions.create(model=settings.model, **kwargs)
+        except _FALLBACK_ERRORS as exc:
+            fallback = settings.fallback_model
+            if not fallback or fallback == settings.model:
+                raise
+            sp.data["fallback"] = f"{settings.model} -> {fallback} ({type(exc).__name__})"
+            return self.client.chat.completions.create(model=fallback, **kwargs)
 
     def _invoke(self, name: str, args: dict, tool_calls: list, retrieved: list) -> str:
         """Run one tool (with authorization + sensitive-action gating) and record it."""
@@ -99,6 +125,7 @@ class FintechAgent:
             )
             tool_calls.append(ToolCall(name=name, args=args, result=result,
                                        sensitive=sensitive, approved=False))
+            self._audit(name, args, audit.DENIED_AUTHZ, result)  # security event
             return result
 
         approved = (not sensitive) or bool(self.approve_sensitive(name, args))
@@ -109,6 +136,8 @@ class FintechAgent:
                 f"DENIED: '{name}' requires human approval, which was not granted. "
                 "Tell the customer this action needs confirmation from a human agent."
             )
+        if sensitive:  # every state-changing attempt is audited, allowed or not
+            self._audit(name, args, audit.EXECUTED if approved else audit.DENIED_APPROVAL, result)
         if name == "search_knowledge_base":
             retrieved.append(result)
         tool_calls.append(ToolCall(name=name, args=args, result=result, sensitive=sensitive, approved=approved))
@@ -195,8 +224,8 @@ class FintechAgent:
                     # F10 over this line, then inspect `msg` below:
                     #   msg.tool_calls present  -> model wants to run a tool (go to STEP 3)
                     #   msg.tool_calls is None   -> model gave the final answer (loop breaks)
-                    resp = self.client.chat.completions.create(
-                        model=settings.model,
+                    resp = self._complete(
+                        sp,
                         max_tokens=settings.max_tokens,
                         temperature=0,
                         tools=TOOLS,

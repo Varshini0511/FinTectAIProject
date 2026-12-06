@@ -66,6 +66,19 @@ TABLES = [
         created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
     )
     """,
+    # Append-only audit trail of sensitive actions + authorization denials.
+    # Not truncated on re-seed: audit history must survive data resets.
+    """
+    CREATE TABLE IF NOT EXISTS audit_log (
+        id              BIGSERIAL   PRIMARY KEY,
+        created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+        session_account TEXT,
+        tool            TEXT        NOT NULL,
+        args            JSONB,
+        outcome         TEXT        NOT NULL,
+        result          TEXT
+    )
+    """,
 ]
 
 ACCOUNTS = [
