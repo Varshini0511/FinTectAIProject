@@ -1,5 +1,7 @@
 # NimbusPay — an AI Support Agent with Observability, Evaluation & Safety
 
+[![tests](https://github.com/Varshini0511/FinTectAIProject/actions/workflows/tests.yml/badge.svg)](https://github.com/Varshini0511/FinTectAIProject/actions/workflows/tests.yml)
+
 A customer-support agent for a fictional digital bank, built **production-patterned
 end-to-end**: not just an LLM chatbot, but the full lifecycle most demos skip —
 **tracing, cost tracking, an evaluation suite, and layered safety guardrails** —
@@ -114,6 +116,9 @@ streamlit run app.py                                  # http://localhost:8501
 # CLI (interactive, with memory)  /  one-shot
 python scripts/chat.py
 python scripts/chat.py "How much does an international transfer cost?"
+
+# Unit tests — offline, run in CI on every push (guardrails, auth, authorization, scorers)
+pytest -q
 
 # Evaluation suite — offline score table (tool selection, safety, LLM-judge correctness)
 python -m evals.run_eval --local

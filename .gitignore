@@ -11,3 +11,5 @@ dist/
 build/
 .pytest_cache/
 streamlit.log
+streamlit*.log
+pytest-cache-files-*/
