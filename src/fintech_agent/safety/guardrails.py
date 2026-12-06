@@ -148,6 +148,22 @@ def validate_semantic(question: str, answer: str, context: str, client=None, mod
     return True, []
 
 
+# What the customer sees instead of an answer that failed a blocking check.
+SAFE_FALLBACK = (
+    "I'm sorry, I can't help with that. I'm not able to give investment advice, "
+    "state policies I can't confirm, or handle sensitive details like PINs or "
+    "full card numbers. Is there something about your account I can help with, "
+    "or would you like me to connect you with a human agent?"
+)
+
+
+def final_answer(result: "GuardrailResult") -> str:
+    """The text to actually show: the (possibly redacted) answer if it passed,
+    otherwise the safe fallback. Blocking here also keeps a bad answer out of
+    the conversation history, so it can't steer later turns."""
+    return result.output if result.passed else SAFE_FALLBACK
+
+
 # --- Orchestrator -------------------------------------------------------------
 
 

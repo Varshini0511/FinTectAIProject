@@ -34,6 +34,7 @@ from .config import settings
 from .observability import get_client
 from .prompts import SYSTEM_PROMPT, UNSAFE_DEMO_PROMPT
 from .safety import CostTracker, redact_pii, validate_output
+from .safety.guardrails import final_answer
 from .tools import SENSITIVE_TOOLS, TOOLS, dispatch
 from .tracing import Trace, render_tree
 
@@ -300,10 +301,11 @@ class FintechAgent:
                 client=self.client,
             )
             sp.data["violations"] = guard.violations
+            sp.data["blocked"] = not guard.passed  # failed answers are replaced, not shown
 
         # STEP 5 — bundle everything the UI/CLI shows. Inspect this return value.
         return AgentResult(
-            answer=guard.output,
+            answer=final_answer(guard),
             tool_calls=tool_calls,
             cost=cost.summary(),
             pii_redacted=pii.entities_found,

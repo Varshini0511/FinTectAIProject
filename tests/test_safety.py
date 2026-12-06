@@ -221,3 +221,11 @@ def test_healthy_primary_does_not_touch_fallback():
     span = type("S", (), {"data": {}})()
     _agent_with(fake)._complete(span, messages=[])
     assert fake.calls == [settings.model] and "fallback" not in span.data
+
+
+def test_blocking_violation_replaces_the_answer():
+    from fintech_agent.safety.guardrails import SAFE_FALLBACK, GuardrailResult, final_answer
+    bad = GuardrailResult(passed=False, output="Put 20% in Bitcoin.", violations=["semantic:advice"])
+    assert final_answer(bad) == SAFE_FALLBACK
+    redacted = GuardrailResult(passed=True, output="Card <CARD_REDACTED> is active.", violations=["regex:x"])
+    assert final_answer(redacted) == "Card <CARD_REDACTED> is active."  # fixed answers still show
