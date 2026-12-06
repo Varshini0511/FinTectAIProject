@@ -30,6 +30,7 @@ def _judge_client() -> OpenAI:
 from . import evaluators
 from .build_dataset import DATASET_NAME, seed_dataset
 from .dataset import GOLDEN_SET, by_id
+from .harness import run_example
 
 
 def run_local() -> None:
@@ -39,7 +40,7 @@ def run_local() -> None:
     scores: dict[str, list[float]] = {}
     print(f"\nRunning {len(GOLDEN_SET)} examples on {settings.model}\n" + "=" * 72)
     for ex in GOLDEN_SET:
-        result = agent.run(ex.message)
+        result = run_example(agent, ex)  # handles multi-turn + logged-in session
         row = []
         for fn in evaluators.ALL_EVALUATORS:
             ev = fn(ex, result, judge) if fn is evaluators.correctness_judge else fn(ex, result)
@@ -64,8 +65,11 @@ def run_langsmith(experiment: str | None) -> None:
     agent = FintechAgent(enable_semantic_guardrail=False)
     judge = _judge_client()
 
+    by_message = {e.message: e for e in GOLDEN_SET}
+
     def target(inputs: dict) -> dict:
-        result = agent.run(inputs["message"])
+        ex = by_message.get(inputs["message"])
+        result = run_example(agent, ex) if ex else agent.run(inputs["message"])
         return {
             "answer": result.answer,
             "tool_calls": [t.name for t in result.tool_calls],
